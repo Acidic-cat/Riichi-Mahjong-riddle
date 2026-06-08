@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>立直麻将猜牌游戏</title>
+<style>
+/* ===== RESET & BASE ===== */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{
+  font-family:'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif;
+  background:#f0f0f0;color:#333;min-height:100vh;
+  display:flex;justify-content:center;align-items:flex-start;padding:8px;
+}
+#game-container{
+  max-width:820px;width:100%;margin:0 auto;padding:16px 20px;
+  background:#fff;border-radius:8px;box-shadow:0 2px 12px rgba(0,0,0,0.08);
+  position:relative;
+}
+
+/* ===== HISTORY ===== */
+#history-trigger{position:absolute;top:12px;right:16px;z-index:50;
+  background:#f5f5f5;border:1px solid #ddd;color:#666;
+  padding:5px 12px;border-radius:16px;cursor:pointer;font-size:12px;transition:all 0.2s;}
+#history-trigger:hover{background:#e8e8e8;color:#333;}
+#history-panel{display:none;position:absolute;top:42px;right:16px;z-index:51;
+  background:#fff;border:1px solid #ddd;border-radius:10px;padding:14px 18px;min-width:200px;
+  box-shadow:0 4px 20px rgba(0,0,0,0.12);font-size:12px;}
+#history-panel.active{display:block}
+#history-panel h3{font-size:14px;margin-bottom:8px;text-align:center;color:#333;border-bottom:1px solid #eee;padding-bottom:6px;}
+#history-panel .stat-row{display:flex;justify-content:space-between;padding:3px 0;color:#555;}
+#history-panel .stat-row .stat-val{font-weight:bold;color:#333;}
+#history-panel .recent-list{list-style:none;margin-top:6px;max-height:130px;overflow-y:auto;}
+#history-panel .recent-list li{padding:2px 6px;margin:1px 0;border-radius:3px;font-size:11px;}
+#history-panel .recent-list li.win{background:#e8f5e9;color:#2e7d32;}
+#history-panel .recent-list li.loss{background:#ffebee;color:#c62828;}
+#history-panel .btn-clear-hist{display:block;margin:8px auto 0;padding:3px 14px;font-size:10px;
+  background:#f5f5f5;color:#888;border:1px solid #ddd;border-radius:10px;cursor:pointer;}
+#history-panel .btn-clear-hist:hover{color:#555;border-color:#bbb;}
+
+/* ===== HEADER ===== */
+header{text-align:center;margin-bottom:14px;padding-top:4px;}
+header h1{font-size:22px;color:#333;letter-spacing:1px;}
+header .subtitle{font-size:12px;color:#999;margin-top:2px;}
+.game-info{display:flex;justify-content:center;gap:20px;flex-wrap:wrap;margin-top:8px;font-size:13px;}
+.game-info span{padding:3px 12px;border-radius:14px;border:1px solid #e0e0e0;background:#fafafa;color:#555;}
+.game-info .win-type{color:#e65100;font-weight:bold;border-color:#ffe0b2;background:#fff8e1;}
+.game-info .attempts{color:#2e7d32;border-color:#c8e6c9;background:#f1f8e9;}
+.game-info .yaku-hint{color:#555;font-size:11px;}
+
+/* ===== TILE IMAGE CDN ===== */
+.tile-img{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;}
+
+/* ===== BOARD CELLS ===== */
+#board{margin-bottom:10px;}
+.guess-row{display:flex;justify-content:center;gap:3px;margin-bottom:3px;}
+.tile-cell{
+  width:48px;height:66px;border-radius:5px;border:2px solid #c8c8c8;
+  background:#f5f5f5;display:flex;align-items:center;justify-content:center;
+  position:relative;transition:background 0.3s,border-color 0.3s;
+}
+.tile-cell img{width:44px;height:62px;object-fit:contain;}
+
+/* feedback colors — reduce image opacity so background color shows through */
+.tile-cell.correct{background:#4caf50!important;border-color:#388e3c!important;
+  box-shadow:0 0 8px rgba(76,175,80,0.5),inset 0 0 0 2px rgba(255,255,255,0.4)!important;}
+.tile-cell.correct img{opacity:0.5;}
+.tile-cell.present{background:#f44336!important;border-color:#c62828!important;
+  box-shadow:0 0 8px rgba(244,67,54,0.5),inset 0 0 0 2px rgba(255,255,255,0.4)!important;}
+.tile-cell.present img{opacity:0.5;}
+.tile-cell.absent{background:#bdbdbd!important;border-color:#9e9e9e!important;}
+.tile-cell.absent img{opacity:0.4;}
+
+/* current guess row */
+.tile-cell.current{border:2.5px dashed #64b5f6;background:#e3f2fd;}
+.tile-cell.filled{background:#fff;border-color:#b0b0b0;box-shadow:0 1px 3px rgba(0,0,0,0.08);}
+
+/* winning tile marker */
+.tile-cell.winning-tile{border-right:3px solid #ff9800;}
+.tile-cell.winning-tile::after{content:'和';position:absolute;top:-8px;right:-7px;
+  background:#ff9800;color:#fff;font-size:10px;font-weight:bold;padding:1px 5px;
+  border-radius:10px;line-height:1;z-index:2;}
+.tile-cell.highlight-win{animation:winGlow 0.5s ease infinite alternate;}
+@keyframes winGlow{from{box-shadow:0 0 4px rgba(255,152,0,0.5)}to{box-shadow:0 0 14px rgba(255,152,0,0.9)}}
+
+/* ===== CURRENT GUESS ===== */
+#current-section{text-align:center;margin-bottom:8px;}
+#current-section h3{font-size:12px;color:#999;margin-bottom:4px;}
+
+/* ===== TILE SELECTOR ===== */
+#tile-selector{margin-bottom:10px;}
+.suit-group{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:2px;margin-bottom:5px;}
+.suit-label{font-size:11px;color:#999;width:42px;text-align:right;margin-right:4px;flex-shrink:0;font-weight:bold;}
+.sel-tile{
+  width:42px;height:58px;border-radius:4px;border:2px solid #d5d5d5;
+  background:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;
+  transition:all 0.15s ease;
+}
+.sel-tile img{width:38px;height:54px;object-fit:contain;pointer-events:none;}
+.sel-tile:hover{transform:translateY(-3px);box-shadow:0 4px 12px rgba(0,0,0,0.15);border-color:#aaa;}
+.sel-tile:active{transform:scale(0.92);}
+
+/* selector feedback */
+.sel-tile.fb-correct{border-color:#4caf50!important;border-width:3px!important;background:#e8f5e9!important;box-shadow:0 0 8px rgba(76,175,80,0.4);}
+.sel-tile.fb-present{border-color:#f44336!important;border-width:3px!important;background:#ffebee!important;box-shadow:0 0 8px rgba(244,67,54,0.4);}
+.sel-tile.fb-absent{border-color:#ccc!important;opacity:0.5;}
+
+/* ===== ACTIONS ===== */
+#actions{display:flex;justify-content:center;gap:10px;margin-bottom:8px;flex-wrap:wrap;}
+.btn{
+  padding:7px 20px;border-radius:20px;border:1px solid #ddd;font-size:13px;font-weight:600;
+  cursor:pointer;transition:all 0.2s;background:#fff;color:#555;}
+.btn:hover:not(:disabled){background:#f5f5f5;border-color:#bbb;}
+.btn:disabled{opacity:0.35;cursor:not-allowed;}
+.btn-submit{background:#4caf50;color:#fff;border-color:#4caf50;font-weight:bold;}
+.btn-submit:hover:not(:disabled){background:#43a047;border-color:#43a047;}
+.btn-clear{}
+.btn-hint{background:#fff3e0;color:#e65100;border-color:#ffe0b2;font-size:12px;padding:6px 14px;}
+.btn-hint:hover:not(:disabled){background:#ffe0b2;}
+.btn-new{background:#f5f5f5;color:#666;border-color:#ddd;}
+.btn-new:hover{background:#e0e0e0;}
+.btn-next{background:#ff9800;color:#fff;border-color:#ff9800;padding:9px 28px;font-size:15px;font-weight:bold;margin-top:8px;}
+.btn-next:hover{background:#f57c00;}
+
+/* ===== MESSAGE ===== */
+#message{text-align:center;min-height:20px;font-size:13px;margin-bottom:6px;transition:all 0.3s;}
+#message.error{color:#d32f2f;animation:shake 0.4s ease;}
+#message.info{color:#555;}
+#message.success{color:#2e7d32;font-size:15px;font-weight:bold;}
+@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+
+/* ===== RESULT AREA ===== */
+#result-area{display:none;text-align:center;margin-top:10px;padding:14px;
+  background:#fafafa;border-radius:10px;border:1px solid #e0e0e0;}
+#result-area.active{display:block;}
+#result-area h2{font-size:20px;margin-bottom:6px;color:#333;}
+#result-area .result-msg{color:#777;font-size:13px;margin-bottom:8px;}
+#result-area .result-yaku-list{text-align:left;max-width:460px;margin:0 auto 10px;padding:0;list-style:none;}
+#result-area .result-yaku-list li{padding:6px 10px;margin:2px 0;background:#fff;border-radius:6px;border-left:3px solid #ff9800;box-shadow:0 1px 3px rgba(0,0,0,0.05);}
+#result-area .yaku-name{font-weight:bold;font-size:14px;color:#333;}
+#result-area .yaku-desc{color:#999;font-size:11px;}
+
+/* ===== RESPONSIVE ===== */
+@media (max-width:768px){
+  #game-container{padding:8px 6px;}
+  header h1{font-size:18px;}
+  .tile-cell{width:36px;height:50px;}
+  .tile-cell img{width:32px;height:46px;}
+  .tile-cell.winning-tile::after{font-size:8px;top:-6px;right:-5px;}
+  .sel-tile{width:32px;height:44px;}
+  .sel-tile img{width:28px;height:40px;}
+  .suit-label{font-size:10px;width:30px;}
+  .game-info{gap:6px;font-size:11px;}
+  .game-info span{padding:2px 8px;}
+  .btn{padding:6px 12px;font-size:12px;}
+  .guess-row{gap:1px;}
+}
+@media (max-width:480px){
+  .tile-cell{width:28px;height:38px;border-radius:3px;}
+  .tile-cell img{width:24px;height:34px;}
+  .sel-tile{width:26px;height:36px;border-radius:3px;}
+  .sel-tile img{width:22px;height:32px;}
+}
+</style>
+</head>
+<body>
+
+<div id="game-container">
+  <button id="history-trigger">📊 战绩</button>
+  <div id="history-panel">
+    <h3>📊 对局战绩</h3>
+    <div class="stat-row"><span>总对局数</span><span class="stat-val" id="hist-total">0</span></div>
+    <div class="stat-row"><span>胜利 / 失败</span><span class="stat-val" id="hist-wl">0 / 0</span></div>
+    <div class="stat-row"><span>胜率</span><span class="stat-val" id="hist-rate">-</span></div>
+    <div class="stat-row"><span>平均猜测</span><span class="stat-val" id="hist-avg">-</span></div>
+    <p style="color:#999;font-size:10px;margin-top:6px;">最近对局：</p>
+    <ul class="recent-list" id="hist-recent"></ul>
+    <button class="btn-clear-hist" id="btn-clear-hist">清除记录</button>
+  </div>
+
+  <header>
+    <h1>🀫 立直麻将猜牌游戏</h1>
+    <p class="subtitle">Mahjong Wordle — 猜出完整的和牌牌型 · 绿色=位置正确 · 红色=牌存在 · 灰色=不在手牌中</p>
+    <div class="game-info">
+      <span class="win-type" id="info-win-type">和牌方式：--</span>
+      <span class="attempts" id="info-attempts">剩余猜测：6 次</span>
+      <span class="yaku-hint" id="info-yaku-count">役种数：?</span>
+    </div>
+  </header>
+
+  <div id="board"></div>
+
+  <div id="current-section">
+    <div class="guess-row" id="current-guess-row"></div>
+  </div>
+
+  <div id="message"></div>
+
+  <div id="actions">
+    <button class="btn btn-submit" id="btn-submit" disabled>提交猜测</button>
+    <button class="btn btn-clear" id="btn-clear" disabled>撤销</button>
+    <button class="btn btn-hint" id="btn-hint">💡 提示 (2/2)</button>
+    <button class="btn btn-new" id="btn-new-game">🀄 新游戏</button>
+  </div>
+
+  <div id="result-area">
+    <h2 id="result-title"></h2>
+    <p class="result-msg" id="result-msg"></p>
+    <ul class="result-yaku-list" id="result-yaku-list"></ul>
+    <div class="guess-row" id="result-hand-display" style="justify-content:center;"></div>
+    <button class="btn btn-next" id="btn-next-game">🀄 开始下一局</button>
+  </div>
+
+  <div id="tile-selector">
+    <div class="suit-group" id="man-btns"><span class="suit-label">万</span></div>
+    <div class="suit-group" id="pin-btns"><span class="suit-label">饼</span></div>
+    <div class="suit-group" id="sou-btns"><span class="suit-label">条</span></div>
+    <div class="suit-group" id="wind-btns"><span class="suit-label">风</span></div>
+    <div class="suit-group" id="dragon-btns"><span class="suit-label">三元牌</span></div>
+  </div>
+</div>
+
+<script>
+// ================================================================
+//  IMAGE CDN SETUP
+// ================================================================
+const CDN='https://cdn.jsdelivr.net/gh/FluffyStuff/riichi-mahjong-tiles@master/Export/Regular/';
+const IMG_MAP={
+  m1:'Man1.png',m2:'Man2.png',m3:'Man3.png',m4:'Man4.png',m5:'Man5.png',
+  m6:'Man6.png',m7:'Man7.png',m8:'Man8.png',m9:'Man9.png',
+  p1:'Pin1.png',p2:'Pin2.png',p3:'Pin3.png',p4:'Pin4.png',p5:'Pin5.png',
+  p6:'Pin6.png',p7:'Pin7.png',p8:'Pin8.png',p9:'Pin9.png',
+  s1:'Sou1.png',s2:'Sou2.png',s3:'Sou3.png',s4:'Sou4.png',s5:'Sou5.png',
+  s6:'Sou6.png',s7:'Sou7.png',s8:'Sou8.png',s9:'Sou9.png',
+  w1:'Ton.png',w2:'Nan.png',w3:'Shaa.png',w4:'Pei.png',
+  d1:'Haku.png',d2:'Hatsu.png',d3:'Chun.png',
+};
+function tileImgUrl(key){return CDN+IMG_MAP[key]}
+function createTileImg(key,cls){
+  const img=document.createElement('img');
+  img.className=cls||'tile-img';img.src=tileImgUrl(key);img.alt=tileLabel(key);
+  img.setAttribute('data-tile',key);
+  return img;
+}
+
+// ================================================================
+//  TILE DATA
+// ================================================================
+const WIND_NAMES=['東','南','西','北'];
+const DRAGON_NAMES=['白','發','中'];
+const SUIT_CN={m:'万',p:'饼',s:'条',w:'风',d:'三元牌'};
+const ALL_TILES=[];
+for(let s of['m','p','s']) for(let v=1;v<=9;v++) ALL_TILES.push(s+v);
+for(let v=1;v<=4;v++) ALL_TILES.push('w'+v);
+for(let v=1;v<=3;v++) ALL_TILES.push('d'+v);
+
+function tileLabel(key){
+  const s=key[0],v=parseInt(key.slice(1));
+  if(s==='m')return v+'万';if(s==='p')return v+'饼';if(s==='s')return v+'条';
+  if(s==='w')return WIND_NAMES[v-1];if(s==='d')return DRAGON_NAMES[v-1];
+  return'?';
+}
+function tileSortKey(key){return({m:0,p:1,s:2,w:3,d:4})[key[0]]*100+parseInt(key.slice(1))}
+function sortTiles(arr){return[...arr].sort((a,b)=>tileSortKey(a)-tileSortKey(b))}
+function tileVal(key){return parseInt(key.slice(1))}
+
+// ================================================================
+//  UTILITY
+// ================================================================
+function randInt(a,b){return Math.floor(Math.random()*(b-a+1))+a}
+function randChoice(a){return a[randInt(0,a.length-1)]}
+function shuffle(a){const r=[...a];for(let i=r.length-1;i>0;i--){const j=randInt(0,i);[r[i],r[j]]=[r[j],r[i]]}return r}
+function tileCounts(arr){const c={};for(const t of arr)c[t]=(c[t]||0)+1;return c}
+
+// ================================================================
+//  HAND VALIDATION
+// ================================================================
+function canFormStandardHand(tiles){
+  if(tiles.length!==14)return false;
+  const sorted=sortTiles(tiles);
+  function bt(rem,groups,pairFound){
+    if(rem.length===0)return groups===4&&pairFound;
+    if(groups>4)return false;
+    const first=rem[0],counts=tileCounts(rem);
+    if(!pairFound&&counts[first]>=2){
+      let r=0;const next=rem.filter(t=>{if(t===first&&r<2){r++;return false}return true});
+      if(bt(next,groups,true))return true;
+    }
+    if(counts[first]>=3){
+      let r=0;const next=rem.filter(t=>{if(t===first&&r<3){r++;return false}return true});
+      if(bt(next,groups+1,pairFound))return true;
+    }
+    if(first[0]!=='w'&&first[0]!=='d'){
+      const suit=first[0],val=parseInt(first.slice(1));
+      if(val<=7){
+        const s2=suit+(val+1),s3=suit+(val+2);
+        if(counts[s2]>=1&&counts[s3]>=1){
+          let r1=false,r2=false,r3=false;const next=[];
+          for(const t of rem){
+            if(!r1&&t===first){r1=true;continue}
+            if(!r2&&t===s2){r2=true;continue}
+            if(!r3&&t===s3){r3=true;continue}
+            next.push(t);
+          }
+          if(bt(next,groups+1,pairFound))return true;
+        }
+      }
+    }
+    return false;
+  }
+  return bt(sorted,0,false);
+}
+function isChiitoitsu(tiles){
+  if(tiles.length!==14)return false;
+  const c=tileCounts(tiles);
+  return Object.values(c).filter(x=>x===2).length===7;
+}
+function isKokushi(tiles){
+  if(tiles.length!==14)return false;
+  const orphans=['m1','m9','p1','p9','s1','s9','w1','w2','w3','w4','d1','d2','d3'];
+  const c=tileCounts(tiles);const keys=Object.keys(c);
+  if(keys.length!==13)return false;
+  if(!keys.every(t=>orphans.includes(t)))return false;
+  const vals=Object.values(c);
+  return vals.filter(x=>x===2).length===1&&vals.filter(x=>x===1).length===12;
+}
+function isValidHand(tiles){return canFormStandardHand(tiles)||isChiitoitsu(tiles)||isKokushi(tiles)}
+
+// ================================================================
+//  YAKU DETECTION
+// ================================================================
+function findAllDecompositions(tiles){
+  if(tiles.length!==14)return[];
+  if(isChiitoitsu(tiles))return[{type:'chiitoitsu'}];
+  if(isKokushi(tiles))return[{type:'kokushi'}];
+  const results=[],sorted=sortTiles(tiles);
+  function bt(rem,groups,pair){
+    if(groups.length>4)return;
+    if(rem.length===0){if(groups.length===4&&pair)results.push({type:'standard',groups:[...groups],pair});return;}
+    const first=rem[0],counts=tileCounts(rem);
+    if(!pair&&counts[first]>=2){
+      let r=0;const next=rem.filter(t=>{if(t===first&&r<2){r++;return false}return true});
+      bt(next,groups,first);
+    }
+    if(counts[first]>=3){
+      let r=0;const next=rem.filter(t=>{if(t===first&&r<3){r++;return false}return true});
+      bt(next,[...groups,{type:'triplet',tile:first}],pair);
+    }
+    if(first[0]!=='w'&&first[0]!=='d'){
+      const suit=first[0],val=parseInt(first.slice(1));
+      if(val<=7){
+        const s2=suit+(val+1),s3=suit+(val+2);
+        if(counts[s2]>=1&&counts[s3]>=1){
+          let r1=false,r2=false,r3=false;const next=[];
+          for(const t of rem){if(!r1&&t===first){r1=true;continue}if(!r2&&t===s2){r2=true;continue}if(!r3&&t===s3){r3=true;continue}next.push(t);}
+          bt(next,[...groups,{type:'sequence',start:first}],pair);
+        }
+      }
+    }
+  }
+  bt(sorted,[],null);return results;
+}
+
+function detectYaku(tiles14){
+  const yaku=[],counts=tileCounts(tiles14),suits=new Set(tiles14.map(t=>t[0]));
+  const hasHonors=[...suits].some(s=>s==='w'||s==='d');
+  const numSuits=[...suits].filter(s=>s!=='w'&&s!=='d');
+  const allTermOrHonor=tiles14.every(t=>{if(t[0]==='w'||t[0]==='d')return true;const v=tileVal(t);return v===1||v===9});
+  const noTermOrHonor=tiles14.every(t=>{if(t[0]==='w'||t[0]==='d')return false;const v=tileVal(t);return v>=2&&v<=8});
+
+  if(isKokushi(tiles14)){yaku.push({name:'国士无双',han:'役满',desc:'包含所有13种幺九牌，其中一种成对'});return yaku;}
+  if(isChiitoitsu(tiles14))yaku.push({name:'七对子',han:2,desc:'由7个对子组成的特殊牌型'});
+  if(noTermOrHonor)yaku.push({name:'断幺九',han:1,desc:'只有2-8的数牌，无幺九牌和三元牌'});
+  if(numSuits.length===1&&!hasHonors)yaku.push({name:'清一色',han:6,desc:'全部牌为同一种数牌（无字牌）'});
+  if(numSuits.length===1&&hasHonors&&!yaku.some(y=>y.name==='清一色'))yaku.push({name:'混一色',han:3,desc:'一种数牌 + 字牌'});
+  if(allTermOrHonor&&!isKokushi(tiles14)&&!isChiitoitsu(tiles14))yaku.push({name:'混老头',han:2,desc:'仅由幺九牌和字牌组成'});
+  // Yakuhai
+  for(const d of['d1','d2','d3'])if((counts[d]||0)>=3)yaku.push({name:'役牌·'+DRAGON_NAMES[parseInt(d.slice(1))-1],han:1,desc:'三元牌刻子'});
+  for(const w of['w1','w2','w3','w4'])if((counts[w]||0)>=3)yaku.push({name:'役牌·'+WIND_NAMES[parseInt(w.slice(1))-1],han:1,desc:'风牌刻子'});
+  // Shousangen
+  const dc=[counts['d1']||0,counts['d2']||0,counts['d3']||0];
+  if(dc.filter(c=>c>=3).length>=2&&dc.filter(c=>c>=2).length>=3)yaku.push({name:'小三元',han:2,desc:'两组三元牌刻子 + 剩下一元为雀头'});
+
+  if(!isChiitoitsu(tiles14)&&!isKokushi(tiles14)){
+    const decomps=findAllDecompositions(tiles14).filter(d=>d.type==='standard');
+    if(decomps.length>0){
+      let bestYaku=[];
+      for(const dec of decomps){
+        const dy=detectDecYaku(dec);
+        if(dy.length>bestYaku.length)bestYaku=dy;
+      }
+      for(const y of bestYaku)if(!yaku.some(ey=>ey.name===y.name))yaku.push(y);
+    }
+  }
+  return yaku;
+}
+
+function detectDecYaku(dec){
+  const y=[],groups=dec.groups,seqs=groups.filter(g=>g.type==='sequence'),trips=groups.filter(g=>g.type==='triplet'),pair=dec.pair;
+  if(seqs.length===4&&pair&&pair[0]!=='d')y.push({name:'平和',han:1,desc:'全部由顺子组成，雀头不是三元牌'});
+  if(trips.length===4)y.push({name:'对对和',han:2,desc:'所有面子均为刻子（无顺子）'});
+  for(const s of['m','p','s']){
+    const s123=seqs.filter(q=>q.start===s+'1').length,s456=seqs.filter(q=>q.start===s+'4').length,s789=seqs.filter(q=>q.start===s+'7').length;
+    if(s123>=1&&s456>=1&&s789>=1)y.push({name:'一气通贯',han:2,desc:'同花色组成123、456、789三组顺子'});
+  }
+  for(let v=1;v<=7;v++){const hm=seqs.some(q=>q.start==='m'+v),hp=seqs.some(q=>q.start==='p'+v),hs=seqs.some(q=>q.start==='s'+v);if(hm&&hp&&hs)y.push({name:'三色同顺',han:2,desc:'万饼条三色组成数字相同的顺子'});}
+  for(let v=1;v<=9;v++){const hm=trips.some(q=>q.tile==='m'+v),hp=trips.some(q=>q.tile==='p'+v),hs=trips.some(q=>q.tile==='s'+v);if(hm&&hp&&hs)y.push({name:'三色同刻',han:2,desc:'万饼条三色组成数字相同的刻子'});}
+  const seqStarts={};for(const s of seqs)seqStarts[s.start]=(seqStarts[s.start]||0)+1;
+  const iipei=Object.values(seqStarts).filter(c=>c>=2).length;
+  if(iipei>=2)y.push({name:'二盃口',han:3,desc:'两对相同顺子'});
+  else if(iipei>=1)y.push({name:'一盃口',han:1,desc:'同花色同数字的两组相同顺子'});
+  if(groups.every(g=>gHasTermOrHonor(g))&&pair&&isTermOrHonor(pair))y.push({name:'混全带幺九',han:2,desc:'所有面子及雀头均含幺九牌或字牌'});
+  if(groups.every(g=>gHasTerminal(g))&&groups.every(g=>!gHasHonor(g))&&pair&&isTerminal(pair))y.push({name:'纯全带幺九',han:3,desc:'所有面子及雀头均含老头牌（无字牌）'});
+  if(trips.length>=3)y.push({name:'三暗刻',han:2,desc:'三组暗刻'});
+  return y;
+}
+function gHasTermOrHonor(g){if(g.type==='triplet'){return g.tile[0]==='w'||g.tile[0]==='d'||tileVal(g.tile)===1||tileVal(g.tile)===9}return tileVal(g.start)===1||tileVal(g.start)===7}
+function gHasTerminal(g){if(g.type==='triplet'){const v=tileVal(g.tile);return v===1||v===9}return tileVal(g.start)===1||tileVal(g.start)===7}
+function gHasHonor(g){return g.type==='triplet'&&(g.tile[0]==='w'||g.tile[0]==='d')}
+function isTermOrHonor(t){return t[0]==='w'||t[0]==='d'||tileVal(t)===1||tileVal(t)===9}
+function isTerminal(t){return t[0]!=='w'&&t[0]!=='d'&&(tileVal(t)===1||tileVal(t)===9)}
+
+// ================================================================
+//  HAND GENERATION (17 generators)
+// ================================================================
+function genOneGroup(cs){
+  const ot=cs.onlyTriplets,os=cs.onlySequences;
+  if(ot||(!os&&Math.random()<0.4)){
+    let pool=[...ALL_TILES];
+    if(cs.singleSuit)pool=pool.filter(t=>t[0]===cs.singleSuit);
+    if(cs.onlySuited||cs.noHonors)pool=pool.filter(t=>t[0]!=='w'&&t[0]!=='d');
+    if(cs.noTerminals)pool=pool.filter(t=>{const v=tileVal(t);return v!==1&&v!==9});
+    if(cs.onlyTermAndHonor)pool=pool.filter(t=>isTermOrHonor(t));
+    if(cs.suitConstraint)pool=pool.filter(t=>t[0]===cs.suitConstraint||t[0]==='w'||t[0]==='d');
+    if(pool.length===0)return null;
+    const t=randChoice(pool);return{type:'triplet',tiles:[t,t,t]};
+  }else{
+    const suit=cs.singleSuit||cs.suitConstraint||randChoice(['m','p','s']);
+    let start;if(cs.noTerminals)start=randInt(2,6);else start=randInt(1,7);
+    const t1=suit+start;return{type:'sequence',tiles:[t1,suit+(start+1),suit+(start+2)],start:t1};
+  }
+}
+function genOnePair(existing,cs){
+  const ec=tileCounts(existing);let pool=[...ALL_TILES];
+  pool=pool.filter(t=>(ec[t]||0)<=2);
+  if(cs.singleSuit)pool=pool.filter(t=>t[0]===cs.singleSuit);
+  if(cs.onlySuited||cs.noHonors)pool=pool.filter(t=>t[0]!=='w'&&t[0]!=='d');
+  if(cs.noTerminals)pool=pool.filter(t=>{const v=tileVal(t);return v!==1&&v!==9});
+  if(cs.pairPool)pool=pool.filter(t=>cs.pairPool.includes(t));
+  if(cs.chantaPool)pool=pool.filter(t=>isTermOrHonor(t));
+  if(cs.junchanPool)pool=pool.filter(t=>isTerminal(t));
+  if(cs.suitConstraint)pool=pool.filter(t=>t[0]===cs.suitConstraint||t[0]==='w'||t[0]==='d');
+  if(pool.length===0)return null;
+  return randChoice(pool);
+}
+function genStdHandWithGroups(numGroups,cs){
+  for(let a=0;a<300;a++){
+    const coll=[];let ok=true;
+    for(let g=0;g<numGroups;g++){
+      let group=null;
+      for(let r=0;r<20;r++){
+        const c=genOneGroup(cs);if(!c)continue;
+        const trial=[...coll,...c.tiles];
+        if(Object.values(tileCounts(trial)).some(x=>x>4))continue;
+        group=c;break;
+      }
+      if(!group){ok=false;break}
+      coll.push(...group.tiles);
+    }
+    if(!ok)continue;
+    const p=genOnePair(coll,cs);if(!p)continue;
+    const hand=[...coll,p,p];
+    if(Object.values(tileCounts(hand)).some(x=>x>4))continue;
+    if(canFormStandardHand(hand))return hand;
+  }
+  return null;
+}
+
+function genTanyao(){return genStdHandWithGroups(4,{onlySuited:true,noTerminals:true,noHonors:true})}
+function genYakuhai(){
+  const d=randChoice(['d1','d2','d3']),dt=[d,d,d];
+  for(let a=0;a<100;a++){const r=genStdHandWithGroups(3,{});if(!r)continue;const h=[...dt,...r];if(tileCounts(h)[d]<=4&&canFormStandardHand(h))return h}
+  return genTanyao();
+}
+function genHonitsu(){
+  const suit=randChoice(['m','p','s']);const ht=['w1','w2','w3','w4','d1','d2','d3'];
+  for(let a=0;a<200;a++){const ho=randChoice(ht);const hg=[ho,ho,ho];const r=genStdHandWithGroups(3,{suitConstraint:suit});if(!r)continue;const h=[...hg,...r];if(Object.values(tileCounts(h)).some(x=>x>4))continue;if(!h.some(t=>t[0]==='w'||t[0]==='d'))continue;if(!h.some(t=>t[0]===suit))continue;if(canFormStandardHand(h))return h}
+  return genTanyao();
+}
+function genChinitsu(){return genStdHandWithGroups(4,{singleSuit:randChoice(['m','p','s'])})}
+function genToitoi(){const h=genStdHandWithGroups(4,{onlyTriplets:true});return h||genTanyao()}
+function genIttsuu(){
+  const s=randChoice(['m','p','s']);const f=[s+'1',s+'2',s+'3',s+'4',s+'5',s+'6',s+'7',s+'8',s+'9'];
+  for(let a=0;a<100;a++){const r=genStdHandWithGroups(1,{});if(!r)continue;const h=[...f,...r];if(Object.values(tileCounts(h)).every(x=>x<=4)&&canFormStandardHand(h))return h}
+  return genTanyao();
+}
+function genSanshokuDoujun(){
+  const st=randInt(1,7),v=[st,st+1,st+2];
+  const f=['m'+v[0],'m'+v[1],'m'+v[2],'p'+v[0],'p'+v[1],'p'+v[2],'s'+v[0],'s'+v[1],'s'+v[2]];
+  for(let a=0;a<100;a++){const r=genStdHandWithGroups(1,{});if(!r)continue;const h=[...f,...r];if(Object.values(tileCounts(h)).every(x=>x<=4)&&canFormStandardHand(h))return h}
+  return genTanyao();
+}
+function genPinfu(){return genStdHandWithGroups(4,{onlySequences:true,pairPool:ALL_TILES.filter(t=>t[0]!=='d')})}
+function genChiitoitsu(){
+  const pool=shuffle(ALL_TILES),pairs=[],used=new Set();
+  for(const t of pool){if(used.has(t))continue;if(pairs.length>=7)break;pairs.push([t,t]);used.add(t)}
+  if(pairs.length<7)return genChiitoitsu();return pairs.flat();
+}
+function genKokushi(){const o=['m1','m9','p1','p9','s1','s9','w1','w2','w3','w4','d1','d2','d3'];return[...o,randChoice(o)]}
+function genIipeikou(){
+  const s=randChoice(['m','p','s']),st=randInt(1,7);
+  const seq=[s+st,s+(st+1),s+(st+2)],f=[...seq,...seq];
+  for(let a=0;a<100;a++){const r=genStdHandWithGroups(2,{});if(!r)continue;const h=[...f,...r];if(Object.values(tileCounts(h)).every(x=>x<=4)&&canFormStandardHand(h))return h}
+  return genTanyao();
+}
+function genSanshokuDoukou(){
+  const n=randInt(1,9),f=['m'+n,'m'+n,'m'+n,'p'+n,'p'+n,'p'+n,'s'+n,'s'+n,'s'+n];
+  for(let a=0;a<100;a++){const r=genStdHandWithGroups(1,{});if(!r)continue;const h=[...f,...r];if(Object.values(tileCounts(h)).every(x=>x<=4)&&canFormStandardHand(h))return h}
+  return genToitoi();
+}
+function genHonroutou(){
+  const pool=ALL_TILES.filter(t=>isTermOrHonor(t));
+  for(let a=0;a<200;a++){const h=genStdHandWithGroups(4,{onlyTriplets:true});if(h&&h.every(t=>isTermOrHonor(t)))return h;
+    const f=[];for(let g=0;g<4;g++){const t=randChoice(pool);f.push(t,t,t)}const p=randChoice(pool);f.push(p,p);
+    if(Object.values(tileCounts(f)).every(x=>x<=4)&&canFormStandardHand(f))return f;}
+  return genToitoi();
+}
+function genShousangen(){
+  const ds=shuffle(['d1','d2','d3']),f=[ds[0],ds[0],ds[0],ds[1],ds[1],ds[1],ds[2],ds[2]];
+  for(let a=0;a<100;a++){const r=genStdHandWithGroups(2,{});if(!r)continue;const h=[...f,...r];if(Object.values(tileCounts(h)).every(x=>x<=4)&&canFormStandardHand(h))return h}
+  return genYakuhai();
+}
+function genChanta(){
+  for(let a=0;a<200;a++){const coll=[];let ok=true;
+    for(let g=0;g<4;g++){
+      if(Math.random()<0.4){const pool=ALL_TILES.filter(t=>isTermOrHonor(t));if(!pool.length){ok=false;break}const t=randChoice(pool);coll.push(t,t,t)}
+      else{const s=randChoice(['m','p','s']),st=randChoice([1,7]);coll.push(s+st,s+(st+1),s+(st+2));}
+    }
+    if(!ok)continue;const pp=ALL_TILES.filter(t=>isTermOrHonor(t)&&(tileCounts(coll)[t]||0)<=2);
+    if(!pp.length)continue;const p=randChoice(pp);const h=[...coll,p,p];
+    if(Object.values(tileCounts(h)).every(x=>x<=4)&&canFormStandardHand(h))return h;}
+  return genTanyao();
+}
+function genJunchan(){
+  for(let a=0;a<200;a++){const coll=[];let ok=true;
+    for(let g=0;g<4;g++){
+      if(Math.random()<0.4){const pool=ALL_TILES.filter(t=>isTerminal(t));if(!pool.length){ok=false;break}const t=randChoice(pool);coll.push(t,t,t)}
+      else{const s=randChoice(['m','p','s']),st=randChoice([1,7]);coll.push(s+st,s+(st+1),s+(st+2));}
+    }
+    if(!ok)continue;const pp=ALL_TILES.filter(t=>isTerminal(t)&&(tileCounts(coll)[t]||0)<=2);
+    if(!pp.length)continue;const p=randChoice(pp);const h=[...coll,p,p];
+    if(Object.values(tileCounts(h)).every(x=>x<=4)&&!h.some(t=>t[0]==='w'||t[0]==='d')&&canFormStandardHand(h))return h;}
+  return genChanta();
+}
+function genRyanpeikou(){
+  const s=randChoice(['m','p','s']);
+  for(let a=0;a<100;a++){let s1=randInt(1,7),s2=randInt(1,7);if(Math.abs(s1-s2)<3)s2=((s1+3-1)%7)+1;
+    const q1=[s+s1,s+(s1+1),s+(s1+2)],q2=[s+s2,s+(s2+1),s+(s2+2)],f=[...q1,...q1,...q2,...q2];
+    const pp=ALL_TILES.filter(t=>{const fc=tileCounts(f);return(fc[t]||0)<=2&&t[0]!=='w'&&t[0]!=='d'});
+    if(!pp.length)continue;const p=randChoice(pp);const h=[...f,p,p];
+    if(Object.values(tileCounts(h)).every(x=>x<=4)&&canFormStandardHand(h)&&!isChiitoitsu(h))return h;}
+  return genIipeikou();
+}
+
+const YAKU_GENERATORS=[
+  {gen:genTanyao,name:'断幺九'},{gen:genYakuhai,name:'役牌'},{gen:genHonitsu,name:'混一色'},
+  {gen:genChinitsu,name:'清一色'},{gen:genToitoi,name:'对对和'},{gen:genIttsuu,name:'一气通贯'},
+  {gen:genSanshokuDoujun,name:'三色同顺'},{gen:genPinfu,name:'平和'},{gen:genChiitoitsu,name:'七对子'},
+  {gen:genKokushi,name:'国士无双'},{gen:genIipeikou,name:'一盃口'},{gen:genSanshokuDoukou,name:'三色同刻'},
+  {gen:genHonroutou,name:'混老头'},{gen:genShousangen,name:'小三元'},{gen:genChanta,name:'混全带幺九'},
+  {gen:genJunchan,name:'纯全带幺九'},{gen:genRyanpeikou,name:'二盃口'},
+];
+const YAKU_INCOMPAT={
+  '清一色':['混一色','三色同顺','三色同刻'],'混一色':['清一色','断幺九','纯全带幺九'],
+  '国士无双':['断幺九','平和','一气通贯','三色同顺','三色同刻','对对和','清一色','混一色','七对子','一盃口','二盃口','混老头','小三元','混全带幺九','纯全带幺九'],
+  '七对子':['国士无双','对对和','一气通贯','一盃口','二盃口','混全带幺九','纯全带幺九'],
+  '对对和':['平和','一气通贯','三色同顺','一盃口','二盃口','七对子','国士无双'],
+  '一气通贯':['对对和','七对子','国士无双','二盃口'],'三色同顺':['清一色','对对和','国士无双','二盃口'],
+  '平和':['对对和','国士无双','二盃口'],'断幺九':['混一色','国士无双','混老头','混全带幺九','纯全带幺九'],
+  '混老头':['断幺九','混全带幺九','纯全带幺九','清一色'],
+  '二盃口':['一盃口','对对和','平和','七对子','一气通贯','三色同顺'],
+  '纯全带幺九':['断幺九','混一色','混老头'],'混全带幺九':['断幺九','混老头'],
+};
+
+function generateFullHand(){
+  const numYaku=Math.random()<0.55?1:(Math.random()<0.7?2:3);
+  const sh=shuffle(YAKU_GENERATORS),sel=[sh[0]];
+  for(let i=1;i<sh.length&&sel.length<numYaku;i++){
+    const cn=sh[i].name,names=sel.map(s=>s.name),bad=YAKU_INCOMPAT[cn]||[];
+    if(!names.some(n=>bad.includes(n))&&!bad.some(b=>names.includes(b)))sel.push(sh[i]);
+  }
+  let hand=null;
+  for(let a=0;a<80;a++){hand=sel[0].gen();if(hand&&hand.length===14&&Object.values(tileCounts(hand)).every(x=>x<=4)&&isValidHand(hand))break;hand=null}
+  if(!hand||hand.length!==14)hand=genTanyao();
+  const dy=detectYaku(hand),cnts=tileCounts(hand),dupTiles=hand.filter(t=>cnts[t]>=2);
+  const winTile=dupTiles.length>0?randChoice(dupTiles):hand[13];
+  const remaining13=[];let removed=false;
+  for(const t of hand){if(!removed&&t===winTile){removed=true;continue}remaining13.push(t)}
+  return{fullHand:[...sortTiles(remaining13),winTile],winningTile:winTile,yaku:dy.length>0?dy:[{name:'立直',han:1,desc:'门清状态下听牌'}],isTsumo:Math.random()<0.5};
+}
+
+// ================================================================
+//  GAME STATE & HISTORY
+// ================================================================
+let gs={targetHand:null,targetYaku:null,isTsumo:null,guesses:[],currentGuess:[],maxGuesses:6,gameOver:false,won:false,hintsUsed:0};
+function loadHist(){try{return JSON.parse(localStorage.getItem('mj3_hist')||'{"t":0,"w":0,"l":0,"gc":[],"rc":[]}')}catch(e){return{t:0,w:0,l:0,gc:[],rc:[]}}}
+function saveHist(h){try{localStorage.setItem('mj3_hist',JSON.stringify(h))}catch(e){}}
+function recordGame(won,gc){
+  const h=loadHist();h.t++;if(won)h.w++;else h.l++;if(won)h.gc.push(gc);
+  h.rc.unshift({won,guesses:gc,time:new Date().toLocaleDateString()});if(h.rc.length>20)h.rc=h.rc.slice(0,20);saveHist(h);
+}
+function renderHistPanel(){
+  const h=loadHist();
+  document.getElementById('hist-total').textContent=h.t;
+  document.getElementById('hist-wl').textContent=h.w+' / '+h.l;
+  document.getElementById('hist-rate').textContent=h.t>0?Math.round(h.w/h.t*100)+'%':'-';
+  document.getElementById('hist-avg').textContent=h.gc.length>0?(h.gc.reduce((a,b)=>a+b,0)/h.gc.length).toFixed(1)+' 次':'-';
+  const rl=document.getElementById('hist-recent');rl.innerHTML='';
+  for(const r of h.rc.slice(0,10)){const li=document.createElement('li');li.className=r.won?'win':'loss';li.textContent=(r.won?'✓ 胜':'✗ 败')+' '+r.guesses+'次 - '+r.time;rl.appendChild(li)}
+}
+
+// ================================================================
+//  FEEDBACK
+// ================================================================
+function evaluateGuess(target,guess){
+  const res=new Array(14).fill('absent'),tc=[...target],um=[];
+  for(let i=0;i<14;i++){if(guess[i]===tc[i]){res[i]='correct';tc[i]=null}else um.push({tile:guess[i],idx:i})}
+  for(const it of um){const mi=tc.findIndex(t=>t===it.tile);if(mi!==-1){res[it.idx]='present';tc[mi]=null}}
+  return res;
+}
+function getSelFb(tileKey){
+  // Three-pass: correct > present > absent, scanning ALL guesses each pass
+  for(const g of gs.guesses)for(let i=0;i<14;i++)if(g.tiles[i]===tileKey&&g.feedback[i]==='correct')return'correct';
+  for(const g of gs.guesses)for(let i=0;i<14;i++)if(g.tiles[i]===tileKey&&g.feedback[i]==='present')return'present';
+  for(const g of gs.guesses)for(let i=0;i<14;i++)if(g.tiles[i]===tileKey&&g.feedback[i]==='absent')return'absent';
+  return'none';
+}
+function updateSelectorColors(){
+  document.querySelectorAll('.sel-tile').forEach(btn=>{
+    const tk=btn.querySelector('img')?.getAttribute('data-tile');
+    if(!tk)return;btn.classList.remove('fb-correct','fb-present','fb-absent');
+    const fb=getSelFb(tk);if(fb==='correct')btn.classList.add('fb-correct');else if(fb==='present')btn.classList.add('fb-present');else if(fb==='absent')btn.classList.add('fb-absent');
+  });
+}
+
+// ================================================================
+//  UI RENDERING
+// ================================================================
+function createCell(tileKey,status,isCurrent,isWinning){
+  const cell=document.createElement('div');cell.className='tile-cell';
+  if(tileKey){cell.classList.add('filled');cell.appendChild(createTileImg(tileKey,'tile-img'));}
+  if(status)cell.classList.add(status);
+  if(isCurrent)cell.classList.add('current');
+  if(isWinning)cell.classList.add('winning-tile');
+  return cell;
+}
+function renderBoard(){
+  const board=document.getElementById('board');board.innerHTML='';
+  for(let i=0;i<gs.maxGuesses;i++){
+    const row=document.createElement('div');row.className='guess-row';
+    if(i<gs.guesses.length){const g=gs.guesses[i];for(let j=0;j<14;j++)row.appendChild(createCell(g.tiles[j],g.feedback[j],false,j===13))}
+    else{for(let j=0;j<14;j++){const c=createCell(null,null,false,j===13);row.appendChild(c)}}
+    board.appendChild(row);
+  }
+}
+function renderCurrentGuess(){
+  const row=document.getElementById('current-guess-row');row.innerHTML='';
+  for(let i=0;i<14;i++){
+    if(gs.currentGuess[i])row.appendChild(createCell(gs.currentGuess[i],null,true,i===13));
+    else{const c=createCell(null,null,true,i===13);if(i===gs.currentGuess.length){c.style.background='#bbdefb';c.style.display='flex';c.style.alignItems='center';c.style.justifyContent='center';c.textContent='?';c.style.color='#1976d2';c.style.fontSize='22px';c.style.fontWeight='bold';c.style.border='2.5px solid #1976d2'}row.appendChild(c)}
+  }
+}
+function renderResult(won){
+  const area=document.getElementById('result-area');area.classList.add('active');
+  document.getElementById('result-title').textContent=won?'🎉 恭喜和牌！':'😢 猜测失败';
+  document.getElementById('result-msg').textContent=won?'你用了 '+gs.guesses.length+' 次猜测，成功猜出了这副'+(gs.isTsumo?'自摸':'荣和')+'牌型！':'正确答案如下（'+(gs.isTsumo?'自摸':'荣和')+'）：';
+  const yl=document.getElementById('result-yaku-list');yl.innerHTML='';
+  for(const y of gs.targetYaku){const li=document.createElement('li');li.innerHTML='<span class="yaku-name">'+y.name+'</span> '+(y.han?'<span style="color:#e65100;">('+y.han+'番)</span> ':'')+'<span class="yaku-desc">'+y.desc+'</span>';yl.appendChild(li)}
+  const hd=document.getElementById('result-hand-display');hd.innerHTML='';
+  for(let i=0;i<14;i++){const c=createCell(gs.targetHand[i],'correct',false,i===13);if(won)c.classList.add('highlight-win');hd.appendChild(c)}
+  area.scrollIntoView({behavior:'smooth'});
+}
+function hideResult(){document.getElementById('result-area').classList.remove('active')}
+function updateInfo(){
+  document.getElementById('info-win-type').textContent='和牌方式：'+(gs.isTsumo?'🀫 自摸':'🀫 荣和');
+  document.getElementById('info-attempts').textContent='剩余猜测：'+(gs.maxGuesses-gs.guesses.length)+' 次';
+  document.getElementById('info-yaku-count').textContent='役种数：'+gs.targetYaku.length;
+}
+function updateBtns(){
+  document.getElementById('btn-submit').disabled=gs.currentGuess.length!==14||gs.gameOver;
+  document.getElementById('btn-clear').disabled=gs.currentGuess.length===0||gs.gameOver;
+  document.getElementById('btn-hint').disabled=gs.gameOver||gs.hintsUsed>=2;
+  const hb=document.getElementById('btn-hint');hb.textContent='💡 提示 ('+(2-gs.hintsUsed)+'/2)';
+}
+
+// ================================================================
+//  EVENT HANDLERS
+// ================================================================
+function handleTileClick(tk){if(gs.gameOver||gs.currentGuess.length>=14)return;gs.currentGuess.push(tk);renderCurrentGuess();updateBtns()}
+function handleClear(){if(gs.gameOver||gs.currentGuess.length===0)return;gs.currentGuess.pop();renderCurrentGuess();updateBtns()}
+function handleSubmit(){
+  if(gs.gameOver||gs.currentGuess.length!==14)return;
+  const msg=document.getElementById('message');
+  const gy=detectYaku(gs.currentGuess);
+  if(!isValidHand(gs.currentGuess)||gy.length<1){msg.textContent='⚠️ 无役！输入的牌型不含任何役种（或不是合法和牌牌型），请重新组合';msg.className='error';setTimeout(()=>{msg.textContent='';msg.className=''},3000);return}
+  const fb=evaluateGuess(gs.targetHand,gs.currentGuess);
+  gs.guesses.push({tiles:[...gs.currentGuess],feedback:fb});gs.currentGuess=[];
+  updateSelectorColors();
+  const allOk=fb.every(f=>f==='correct');
+  if(allOk){gs.gameOver=true;gs.won=true;updateInfo();renderBoard();renderCurrentGuess();updateBtns();recordGame(true,gs.guesses.length);renderHistPanel();renderResult(true);msg.textContent='';msg.className=''}
+  else if(gs.guesses.length>=gs.maxGuesses){gs.gameOver=true;gs.won=false;updateInfo();renderBoard();renderCurrentGuess();updateBtns();recordGame(false,gs.guesses.length);renderHistPanel();renderResult(false);msg.textContent='';msg.className=''}
+  else{updateInfo();renderBoard();renderCurrentGuess();updateBtns();const cc=fb.filter(f=>f==='correct').length,pc=fb.filter(f=>f==='present').length;msg.textContent='🟢 '+cc+' 位置正确  🔴 '+pc+' 牌存在错位  ⬛ '+(14-cc-pc)+' 不在手牌中';msg.className='info'}
+}
+function handleHint(){
+  if(gs.gameOver||gs.hintsUsed>=2)return;gs.hintsUsed++;updateBtns();
+  const msg=document.getElementById('message');
+  if(gs.hintsUsed===1){msg.textContent='💡 提示1：这副牌包含役种「'+randChoice(gs.targetYaku).name+'」';msg.className='info'}
+  else{msg.textContent='💡 提示2：和牌（最右端）是「'+tileLabel(gs.targetHand[13])+'」';msg.className='info'}
+}
+function startGame(){
+  const hd=generateFullHand();
+  gs={targetHand:hd.fullHand,targetYaku:hd.yaku,isTsumo:hd.isTsumo,guesses:[],currentGuess:[],maxGuesses:6,gameOver:false,won:false,hintsUsed:0};
+  hideResult();document.getElementById('message').textContent='';document.getElementById('message').className='';
+  updateInfo();renderBoard();renderCurrentGuess();updateBtns();
+  document.querySelectorAll('.sel-tile').forEach(b=>b.classList.remove('fb-correct','fb-present','fb-absent'));
+  console.log('Target:',gs.targetHand.map(tileLabel).join(','),'\nYaku:',gs.targetYaku.map(y=>y.name).join(','));
+}
+
+// ================================================================
+//  INITIALIZATION
+// ================================================================
+function buildSelector(){
+  const groups={man:ALL_TILES.filter(t=>t[0]==='m'),pin:ALL_TILES.filter(t=>t[0]==='p'),sou:ALL_TILES.filter(t=>t[0]==='s'),wind:ALL_TILES.filter(t=>t[0]==='w'),dragon:ALL_TILES.filter(t=>t[0]==='d')};
+  for(const[suit,tiles]of Object.entries(groups)){
+    const container=document.getElementById(suit+'-btns');
+    for(const tk of tiles){
+      const btn=document.createElement('div');btn.className='sel-tile';
+      btn.appendChild(createTileImg(tk,'tile-img'));
+      btn.addEventListener('click',()=>handleTileClick(tk));container.appendChild(btn);
+    }
+  }
+}
+function init(){
+  buildSelector();startGame();renderHistPanel();
+  document.getElementById('btn-submit').addEventListener('click',handleSubmit);
+  document.getElementById('btn-clear').addEventListener('click',handleClear);
+  document.getElementById('btn-hint').addEventListener('click',handleHint);
+  document.getElementById('btn-new-game').addEventListener('click',startGame);
+  document.getElementById('btn-next-game').addEventListener('click',startGame);
+  document.getElementById('history-trigger').addEventListener('click',()=>{const p=document.getElementById('history-panel');p.classList.toggle('active');if(p.classList.contains('active'))renderHistPanel()});
+  document.getElementById('btn-clear-hist').addEventListener('click',()=>{if(confirm('确定清除所有对局记录？')){saveHist({t:0,w:0,l:0,gc:[],rc:[]});renderHistPanel()}});
+  document.addEventListener('click',e=>{const p=document.getElementById('history-panel'),t=document.getElementById('history-trigger');if(p.classList.contains('active')&&!p.contains(e.target)&&e.target!==t)p.classList.remove('active')});
+  document.addEventListener('keydown',e=>{if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();handleClear()}else if(e.key==='Enter'){e.preventDefault();handleSubmit()}});
+}
+init();
+</script>
+</body>
+</html>
